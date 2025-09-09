@@ -1,0 +1,68 @@
+import serial
+import time
+
+PORT = "/dev/rfcomm0"
+BAUDRATE = 9600
+
+def read_response(ser):
+    """Read from ELM327 until '>' prompt"""
+    response = b""
+    start_time = time.time()
+    while True:
+        if time.time() - start_time > 2:  # 2s timeout
+            break
+        n = ser.in_waiting
+        if n:
+            response += ser.read(n)
+            if b'>' in response:
+                break
+    return response
+
+def parse_rpm(response):
+    """Parse ELM327 response to get RPM"""
+    response = response.replace(b'\r', b'').replace(b'\n', b'').replace(b'>', b'')
+    # find 41 0C
+    idx = response.find(b'\x41\x0C')
+    if idx != -1 and len(response) >= idx+4:
+        A = response[idx+2]
+        B = response[idx+3]
+        rpm = (A*256 + B)//4
+        return rpm
+    return None
+
+def rpm_to_human(rpm):
+    """Convert RPM to a human-readable range"""
+    if rpm < 1000:
+        return f"{rpm} RPM (Idle)"
+    elif rpm < 3000:
+        return f"{rpm} RPM (Normal)"
+    elif rpm < 5000:
+        return f"{rpm} RPM (High)"
+    else:
+        return f"{rpm} RPM (Redline!)"
+
+with serial.Serial(PORT, BAUDRATE, timeout=1) as ser:
+    # Initialize ELM327
+    ser.write(b'AT Z\r')      # Reset
+    time.sleep(2)
+    ser.write(b'AT E0\r')     # Echo off
+    time.sleep(0.1)
+    ser.write(b'AT L0\r')     # Linefeed off
+    time.sleep(0.1)
+    ser.write(b'AT SP 3\r')   # Force ISO 9141-2
+    time.sleep(0.1)
+
+    try:
+        while True:
+            ser.write(b'010C\r')        # Request RPM
+            time.sleep(0.1)
+            response = read_response(ser)
+            rpm = parse_rpm(response)
+            if rpm is not None:
+                print(rpm_to_human(rpm))
+            else:
+                print("No valid RPM in response:", response)
+            time.sleep(0.5)
+    except serial.SerialException as e:
+        print("Serial error:", e)
+        ser.close()
