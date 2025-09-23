@@ -23,7 +23,8 @@ def read_response(ser):
 
 # My code:
 def convertHexToDecimal(response):
-    response = response.upper()
+    response = response.decode(errors='ignore')
+    response = response.replace("\r", "").replace("\n", "").replace(" ", "").replace(">", "").upper()
 
     # Correct response header:
     # For current data use 01 as request code
@@ -37,6 +38,9 @@ def convertHexToDecimal(response):
 
     responsePairArray = [response[i:i+2] for i in range(0, len(response), 2)]
     print(responsePairArray) # debug
+
+    if(responsePairArray[0] != correctResponseHeader): # Check if response header is actually 41 otherwise don't go further and just return
+        return
 
     # Define A & B:
     A = int(responsePairArray[2], 16) # This converts it from a hexadecimal value to a decimal.
@@ -71,9 +75,10 @@ with serial.Serial(PORT, BAUDRATE, timeout=1) as ser:
         while True:
             requestDescriptionByPid("Engine speed")        # Request RPM
             time.sleep(0.1)
-            response = read_response(ser)
+            response = read_response(ser) # Read response
             if response is not None:
                 convertHexToDecimal(response)
+            ser.reset_input_buffer()  # Clear the response
             time.sleep(0.5)
     except serial.SerialException as e:
         print("Serial error:", e)
